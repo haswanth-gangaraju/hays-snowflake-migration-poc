@@ -1,14 +1,14 @@
-# IO Associates Insurance Databricks Platform POC
+# Hays Snowflake Migration POC
 
-Focused proof of concept for an IO Associates contract-style Azure Databricks platform supporting insurance operations and regulated analytics.
+Focused proof of concept for a Hays contract-style Snowflake migration and governed analytics delivery workflow in a BFSI environment.
 
 ## What it demonstrates
 
-- Feed-contract validation for Azure-first insurance event ingestion
-- Lakehouse serving-plan generation across bronze, silver, and gold layers
-- Event-stream planning for Event Hub / Kafka-style capture into Databricks
-- PII-aware access policy generation for regulated datasets
-- Dashboard release checks for downstream analytical publication
+- Feed-contract validation for migration-ready BFSI dataset ingestion
+- Modern serving-plan generation across staged analytical layers
+- Governed publication planning for regulated reporting outputs
+- PII-aware access policy generation for sensitive financial datasets
+- Release checks for dependable post-migration analytics publication
 
 ## Run checks
 
