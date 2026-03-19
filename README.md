@@ -1,14 +1,14 @@
-# Sanderson NHS Geospatial Data POC
+# IO Associates Insurance Databricks Platform POC
 
-Focused proof of concept for a Sanderson NHS geospatial data-engineering contract workflow.
+Focused proof of concept for an IO Associates contract-style Azure Databricks platform supporting insurance operations and regulated analytics.
 
 ## What it demonstrates
 
-- Feed-contract validation for governed NHS data ingestion
-- Medallion-style pipeline planning across bronze, silver, and gold layers
-- Geospatial processing planning for GeoJSON and ONS-enriched national insight datasets
-- Purview catalogue record generation with lineage and ownership
-- Release-readiness checks covering tests, documentation, catalogue registration, and peer review
+- Feed-contract validation for Azure-first insurance event ingestion
+- Lakehouse serving-plan generation across bronze, silver, and gold layers
+- Event-stream planning for Event Hub / Kafka-style capture into Databricks
+- PII-aware access policy generation for regulated datasets
+- Dashboard release checks for downstream analytical publication
 
 ## Run checks
 

@@ -56,70 +56,60 @@ def build_purview_record(contract: dict) -> dict:
     }
 
 
-def build_geospatial_processing_plan(
-    contract: dict,
-    *,
-    geometry_format: str,
-    reference_system: str,
-    public_datasets: list[str],
-) -> list[dict]:
+def build_lakehouse_serving_plan(contract: dict) -> list[dict]:
     feed_name = contract["feed_name"]
     return [
+        {"name": "bronze-ingest", "engine": "azure_data_factory", "source_path": contract["source_path"]},
+        {"name": "silver-curate", "engine": "azure_databricks", "depends_on": ["bronze-ingest"]},
         {
-            "name": "load-boundaries",
-            "geometry_format": geometry_format,
-            "source_path": contract["source_path"],
-        },
-        {
-            "name": "normalise-geometry",
-            "engine": "python-geospatial",
-            "reference_system": reference_system,
-            "depends_on": ["load-boundaries"],
-        },
-        {
-            "name": "spatial-enrichment",
-            "engine": "spark-or-adf",
-            "public_datasets": public_datasets,
-            "depends_on": ["normalise-geometry"],
-        },
-        {
-            "name": "publish-national-insight",
-            "dataset": f"national_{feed_name}",
-            "depends_on": ["spatial-enrichment"],
+            "name": "gold-serve",
+            "dataset": f"gold_{feed_name}",
+            "access_policy": "restricted_gold" if contract["contains_sensitive_data"] else "standard_gold",
+            "depends_on": ["silver-curate"],
         },
     ]
 
 
-def summarize_national_insight(
-    *,
-    regional_counts: dict[str, int],
-    national_total: int,
-    data_quality_score: float,
-) -> dict:
-    status = "pass" if national_total >= sum(regional_counts.values()) and data_quality_score >= 0.95 else "fail"
+def build_pii_access_policy(contract: dict, *, consumers: list[str]) -> dict:
     return {
-        "status": status,
-        "regional_coverage": len(regional_counts),
-        "national_total": national_total,
-        "data_quality_score": data_quality_score,
+        "dataset": contract["catalog_name"],
+        "classification": "restricted_pii" if contract["contains_sensitive_data"] else "internal_standard",
+        "consumers": consumers,
     }
 
 
-def summarize_release_readiness(
+def build_event_stream_plan(contract: dict, *, broker: str, dashboard: str) -> list[dict]:
+    return [
+        {"name": "capture-stream", "broker": broker, "source_path": contract["source_path"]},
+        {"name": "curate-stream", "engine": "azure_databricks", "depends_on": ["capture-stream"]},
+        {"name": "publish-dashboard", "dashboard": dashboard, "depends_on": ["curate-stream"]},
+    ]
+
+
+def summarize_platform_health(*, events_processed: int, lag_seconds: int, failed_checks: int) -> dict:
+    return {
+        "status": "pass" if lag_seconds <= 30 and failed_checks == 0 else "fail",
+        "events_processed": events_processed,
+        "lag_seconds": lag_seconds,
+        "failed_checks": failed_checks,
+    }
+
+
+def build_dashboard_release_check(
     *,
     tests_passed: int,
     tests_total: int,
-    purview_registered: bool,
+    access_policy_ready: bool,
     documentation_ready: bool,
-    peer_review_complete: bool,
+    dashboard_validated: bool,
 ) -> dict:
     reasons: list[str] = []
     if tests_passed != tests_total:
         reasons.append("test suite incomplete")
-    if not purview_registered:
-        reasons.append("purview registration incomplete")
+    if not access_policy_ready:
+        reasons.append("access policy incomplete")
     if not documentation_ready:
         reasons.append("documentation incomplete")
-    if not peer_review_complete:
-        reasons.append("peer review incomplete")
+    if not dashboard_validated:
+        reasons.append("dashboard validation incomplete")
     return {"status": "pass" if not reasons else "fail", "reasons": reasons}

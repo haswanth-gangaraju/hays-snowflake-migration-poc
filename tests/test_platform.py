@@ -1,11 +1,11 @@
 import pytest
 
 from ccs_platform.pipeline import (
-    build_medallion_plan,
-    build_geospatial_processing_plan,
-    build_purview_record,
-    summarize_national_insight,
-    summarize_release_readiness,
+    build_dashboard_release_check,
+    build_event_stream_plan,
+    build_lakehouse_serving_plan,
+    build_pii_access_policy,
+    summarize_platform_health,
     validate_feed_contract,
 )
 
@@ -25,140 +25,88 @@ def test_validate_feed_contract_rejects_missing_required_fields() -> None:
 def test_validate_feed_contract_normalizes_domain_and_catalogue_names() -> None:
     contract = validate_feed_contract(
         {
-            "feed_name": "referrals",
-            "data_domain": "community_care",
-            "source_path": "abfss://landing/referrals/2026-03-12.parquet",
+            "feed_name": "infrastructure_events",
+            "data_domain": "insurance_ops",
+            "source_path": "abfss://landing/events/2026-03-19.parquet",
             "contains_sensitive_data": True,
-            "owner_team": "analytics-platform",
+            "owner_team": "platform-data",
         }
     )
 
-    assert contract["catalog_name"] == "community_care_referrals"
+    assert contract["catalog_name"] == "insurance_ops_infrastructure_events"
     assert contract["target_layers"] == ["bronze", "silver", "gold"]
 
 
-def test_build_medallion_plan_creates_synapse_to_gold_flow() -> None:
+def test_build_lakehouse_serving_plan_creates_databricks_to_dashboard_flow() -> None:
     contract = validate_feed_contract(
         {
-            "feed_name": "referrals",
-            "data_domain": "community_care",
-            "source_path": "abfss://landing/referrals/2026-03-12.parquet",
+            "feed_name": "infrastructure_events",
+            "data_domain": "insurance_ops",
+            "source_path": "abfss://landing/events/2026-03-19.parquet",
             "contains_sensitive_data": False,
-            "owner_team": "analytics-platform",
+            "owner_team": "platform-data",
         }
     )
 
-    plan = build_medallion_plan(contract)
+    plan = build_lakehouse_serving_plan(contract)
 
     assert [step["name"] for step in plan] == [
         "bronze-ingest",
-        "silver-standardise",
-        "gold-publish",
+        "silver-curate",
+        "gold-serve",
     ]
-    assert plan[0]["engine"] == "azure_synapse_pipeline"
-    assert plan[1]["engine"] == "pyspark"
-    assert plan[2]["dataset"] == "gold_referrals"
+    assert plan[0]["engine"] == "azure_data_factory"
+    assert plan[1]["engine"] == "azure_databricks"
+    assert plan[2]["dataset"] == "gold_infrastructure_events"
 
 
-def test_build_medallion_plan_masks_sensitive_feeds_before_gold_publish() -> None:
+def test_build_pii_access_policy_restricts_sensitive_feeds() -> None:
     contract = validate_feed_contract(
         {
-            "feed_name": "referrals",
-            "data_domain": "community_care",
-            "source_path": "abfss://landing/referrals/2026-03-12.parquet",
+            "feed_name": "customer_activity",
+            "data_domain": "insurance_ops",
+            "source_path": "abfss://landing/customer/2026-03-19.parquet",
             "contains_sensitive_data": True,
-            "owner_team": "analytics-platform",
+            "owner_team": "platform-data",
         }
     )
 
-    plan = build_medallion_plan(contract)
+    policy = build_pii_access_policy(contract, consumers=["power_bi", "ops"])
+    assert policy["classification"] == "restricted_pii"
+    assert policy["consumers"] == ["power_bi", "ops"]
 
-    assert plan[-1]["access_policy"] == "pseudonymised_gold"
 
-
-def test_build_purview_record_captures_lineage_and_owner() -> None:
+def test_build_event_stream_plan_adds_event_hub_steps() -> None:
     contract = validate_feed_contract(
         {
-            "feed_name": "referrals",
-            "data_domain": "community_care",
-            "source_path": "abfss://landing/referrals/2026-03-12.parquet",
-            "contains_sensitive_data": True,
-            "owner_team": "analytics-platform",
-        }
-    )
-
-    record = build_purview_record(contract)
-
-    assert record == {
-        "asset_name": "community_care_referrals",
-        "owner_team": "analytics-platform",
-        "lineage": ["bronze_referrals", "silver_referrals", "gold_referrals"],
-        "classification": "nhs_sensitive",
-    }
-
-
-def test_build_geospatial_processing_plan_adds_geojson_and_ons_steps() -> None:
-    contract = validate_feed_contract(
-        {
-            "feed_name": "screening_sites",
-            "data_domain": "screening",
-            "source_path": "abfss://landing/sites/2026-03-18.parquet",
+            "feed_name": "infrastructure_events",
+            "data_domain": "insurance_ops",
+            "source_path": "abfss://landing/events/2026-03-19.parquet",
             "contains_sensitive_data": False,
-            "owner_team": "geo-analytics",
+            "owner_team": "platform-data",
         }
     )
 
-    plan = build_geospatial_processing_plan(
-        contract,
-        geometry_format="geojson",
-        reference_system="EPSG:27700",
-        public_datasets=["ons_boundaries", "imd_lookups"],
-    )
-
-    assert [step["name"] for step in plan] == [
-        "load-boundaries",
-        "normalise-geometry",
-        "spatial-enrichment",
-        "publish-national-insight",
-    ]
-    assert plan[1]["reference_system"] == "EPSG:27700"
-    assert plan[2]["public_datasets"] == ["ons_boundaries", "imd_lookups"]
+    plan = build_event_stream_plan(contract, broker="event_hub", dashboard="power_bi")
+    assert [step["name"] for step in plan] == ["capture-stream", "curate-stream", "publish-dashboard"]
+    assert plan[0]["broker"] == "event_hub"
+    assert plan[2]["dashboard"] == "power_bi"
 
 
-def test_summarize_national_insight_reports_local_and_national_coverage() -> None:
-    summary = summarize_national_insight(
-        regional_counts={"north_west": 12, "midlands": 9},
-        national_total=21,
-        data_quality_score=0.98,
-    )
-
-    assert summary["status"] == "pass"
-    assert summary["regional_coverage"] == 2
-    assert summary["national_total"] == 21
-    assert summary["data_quality_score"] == 0.98
+def test_summarize_platform_health_reports_stream_readiness() -> None:
+    summary = summarize_platform_health(events_processed=1200, lag_seconds=8, failed_checks=0)
+    assert summary == {"status": "pass", "events_processed": 1200, "lag_seconds": 8, "failed_checks": 0}
 
 
-def test_summarize_release_readiness_fails_when_controls_are_incomplete() -> None:
-    summary = summarize_release_readiness(
-        tests_passed=7,
-        tests_total=8,
-        purview_registered=False,
-        documentation_ready=True,
-        peer_review_complete=False,
-    )
+def test_build_dashboard_release_check_fails_when_controls_are_incomplete() -> None:
+    summary = build_dashboard_release_check(tests_passed=7, tests_total=8, access_policy_ready=False, documentation_ready=True, dashboard_validated=False)
 
     assert summary["status"] == "fail"
-    assert "purview registration incomplete" in summary["reasons"]
-    assert "peer review incomplete" in summary["reasons"]
+    assert "access policy incomplete" in summary["reasons"]
+    assert "dashboard validation incomplete" in summary["reasons"]
 
 
-def test_summarize_release_readiness_passes_when_all_controls_are_met() -> None:
-    summary = summarize_release_readiness(
-        tests_passed=8,
-        tests_total=8,
-        purview_registered=True,
-        documentation_ready=True,
-        peer_review_complete=True,
-    )
+def test_build_dashboard_release_check_passes_when_all_controls_are_met() -> None:
+    summary = build_dashboard_release_check(tests_passed=8, tests_total=8, access_policy_ready=True, documentation_ready=True, dashboard_validated=True)
 
     assert summary == {"status": "pass", "reasons": []}
